@@ -1,0 +1,28 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 18 }
+      - name: Install and test the TikTok library on Node 18
+        working-directory: app/src/main/assets/nodejs
+        run: |
+          npm install --omit=dev
+          rm -rf node_modules/.bin
+          node -e "import('tiktok-live-connector').then(m=>{new m.TikTokLiveConnection('test');console.log('LIBRARY OK')})"
+      - name: Get Node for Android
+        run: |
+          curl -fL -o n.zip https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip
+          unzip -q n.zip -d app/libnode
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CMA-Live-Draw
+          path: app/build/outputs/apk/debug/app-debug.apk
