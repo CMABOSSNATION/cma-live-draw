@@ -13,6 +13,7 @@ public class MainActivity extends Activity {
   static { System.loadLibrary("node"); System.loadLibrary("bridge"); }
   static native void startNode(String script, String user);
   static boolean started;
+  static volatile String status = "Please wait…";
   MediaPlayer music;
   TextToSpeech tts;
 
@@ -65,31 +66,52 @@ public class MainActivity extends Activity {
     }, "Android");
     web.setWebViewClient(new WebViewClient() {
       @Override public void onReceivedError(WebView w, WebResourceRequest r, WebResourceError e) {
-        if (r.isForMainFrame()) w.postDelayed(() -> w.loadUrl("http://127.0.0.1:3000"), 2000);
+        if (!r.isForMainFrame()) return;
+        String html = "<body style='font:16px monospace;padding:40px 16px'><h3>Starting…</h3><pre style='white-space:pre-wrap'>"
+            + status.replace("<", "&lt;") + "\n" + log().replace("<", "&lt;") + "</pre>";
+        w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+        w.postDelayed(() -> w.loadUrl("http://127.0.0.1:3000"), 3000);
       }
     });
     setContentView(web);
     new Thread(() -> {
       try {
         File dir = new File(getFilesDir(), "nodejs");
-        copy("nodejs", dir);
-        if (!started) { started = true; startNode(new File(dir, "main.mjs").getPath(), user); }
-      } catch (IOException e) { throw new RuntimeException(e); }
+        if (!started) {
+          status = "Unpacking files…";
+          unzip(dir);
+          started = true;
+          status = "Server starting…";
+          startNode(new File(dir, "main.mjs").getPath(), user);
+          status = "Server stopped.";
+        }
+      } catch (Exception e) { status = "Error: " + e; }
     }).start();
     web.postDelayed(() -> web.loadUrl("http://127.0.0.1:3000"), 4000);
   }
 
-  void copy(String from, File to) throws IOException {
-    String[] list = getAssets().list(from);
-    if (list.length > 0) {
-      to.mkdirs();
-      for (String f : list) copy(from + "/" + f, new File(to, f));
-      return;
-    }
-    try (InputStream in = getAssets().open(from); OutputStream out = new FileOutputStream(to)) {
+  void unzip(File dir) throws IOException {
+    try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(getAssets().open("node.zip"))) {
       byte[] buf = new byte[65536];
-      for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+      for (java.util.zip.ZipEntry e; (e = z.getNextEntry()) != null; ) {
+        File f = new File(dir, e.getName());
+        if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath())) throw new IOException("Bad zip");
+        if (e.isDirectory()) { f.mkdirs(); continue; }
+        f.getParentFile().mkdirs();
+        try (OutputStream out = new FileOutputStream(f)) {
+          for (int n; (n = z.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+      }
     }
+  }
+
+  String log() {
+    try (RandomAccessFile f = new RandomAccessFile(new File(getFilesDir(), "nodejs/node.log"), "r")) {
+      f.seek(Math.max(0, f.length() - 2000));
+      byte[] b = new byte[(int) (f.length() - f.getFilePointer())];
+      f.readFully(b);
+      return new String(b);
+    } catch (IOException e) { return ""; }
   }
 
   @Override protected void onDestroy() {

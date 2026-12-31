@@ -13,6 +13,10 @@ jobs:
           npm install --omit=dev
           rm -rf node_modules/.bin
           node -e "import('tiktok-live-connector').then(m=>{new m.TikTokLiveConnection('test');console.log('LIBRARY OK')})"
+      - name: Zip the server files
+        working-directory: app/src/main/assets
+        run: |
+          cd nodejs && zip -qr ../node.zip . && cd .. && rm -rf nodejs
       - name: Get Node for Android
         run: |
           curl -fL -o n.zip https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip
